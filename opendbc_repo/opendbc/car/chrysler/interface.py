@@ -3,12 +3,13 @@ from opendbc.car import get_safety_config, structs
 from opendbc.car.chrysler.carcontroller import CarController
 from opendbc.car.chrysler.carstate import CarState
 from opendbc.car.chrysler.radar_interface import RadarInterface
-from opendbc.car.chrysler.values import CAR, CUSW_CARS, RAM_HD, RAM_DT, RAM_CARS, ChryslerFlags, ChryslerSafetyFlags
+from opendbc.car.chrysler.values import CAR, CUSW_CARS, RAM_HD, RAM_DT, RAM_CARS, WK2_2019_EU_DIESEL_ENGINE_FW, ChryslerFlags, \
+  ChryslerSafetyFlags
 from opendbc.car.interfaces import CarInterfaceBase
 
 # Stock radar track addresses used by RadarInterface (bus 1). Presence means the
 # OEM forward radar ECU is talking — not that Pacifica fusion DBC scales/FCW are safe
-# for this platform (see issue 26842). Kept for future WK2 validation / opt-in.
+# for this platform (see issue 26842). Used to gate the WK2-2019 alpha-long radar opt-in.
 _CHRYSLER_RADAR_ADDRS = frozenset(range(0x2a2, 0x2b4 + 2, 2)) | frozenset(range(0x2c2, 0x2d4 + 2, 2))
 
 
@@ -30,9 +31,8 @@ class CarInterface(CarInterfaceBase):
     # History: https://github.com/commaai/openpilot/issues/26842 — false planner FCWs
     # on Pacifica Hybrid from noisy/incorrect fusion-radar parse (adeeb disabled in #27190;
     # haraschax noted tracks look wrong: slow non-stationary ghosts + missing true lead).
-    # WK2-2019 has live bus1 track addrs, but that only proves ECU presence — not DBC scale
-    # correctness or safe planner FCW behavior. Do not re-enable until a WK2 route is
-    # offline-checked (vision lead vs radarTracks noise / false FCW). Keep OEM radar ECU up.
+    # WK2-2019 alpha long is the only exception (see below): it uses its own decoder and
+    # phantom filter, never the Pacifica fusion parse. Keep OEM radar ECU up.
     ret.radarUnavailable = True
     ret.steerActuatorDelay = 0.1
     ret.steerLimitTimer = 0.4
@@ -80,16 +80,22 @@ class CarInterface(CarInterfaceBase):
         # Softer high-speed P/I vs stock Jeep PID (ping-pong reports on this fingerprint).
         ret.lateralTuning.pid.kpV, ret.lateralTuning.pid.kiV = [[0.12, 0.22], [0.02, 0.035]]
         ret.flags |= ChryslerFlags.ALPHA_LONG_AVAILABLE.value
-        # Bus1 track addrs (_CHRYSLER_RADAR_ADDRS) are present on this car, but #26842 means
-        # addr presence ≠ safe parse. Leave radarUnavailable=True until WK2 offline validation.
-        # Alpha long is experimental: available outside release builds (and for docs generation).
-        ret.alphaLongitudinalAvailable = (not is_release) or docs
+        # Alpha long is experimental: available outside release builds (and for docs generation),
+        # and not on the EU diesel whose powertrain the torque envelope was not measured on.
+        eu_diesel = any(fw.ecu == 'engine' and fw.fwVersion in WK2_2019_EU_DIESEL_ENGINE_FW for fw in car_fw)
+        ret.alphaLongitudinalAvailable = ((not is_release) or docs) and not eu_diesel
         if alpha_long and ret.alphaLongitudinalAvailable:
           ret.openpilotLongitudinalControl = True
           ret.pcmCruise = False
           ret.safetyConfigs[0].safetyParam |= ChryslerSafetyFlags.LONG_CONTROL.value
           ret.minEnableSpeed = -1.  # advertise auto-resume / SNG capability
           ret.autoResumeSng = True
+          # Fusion radar on bus 1, alpha long only. wk2_radar.py decodes it and drops
+          # slot-hopping/multipath phantoms (#26842); radard only uses it to refine vision
+          # leads and the planner only to cap acceleration toward stopped objects. Without
+          # every track address seen on bus 1 the parser never goes valid and would raise
+          # radarFault, so radar stays off.
+          ret.radarUnavailable = not _CHRYSLER_RADAR_ADDRS.issubset(fingerprint[1])
 
     # Ram
     elif candidate == CAR.RAM_1500_5TH_GEN:

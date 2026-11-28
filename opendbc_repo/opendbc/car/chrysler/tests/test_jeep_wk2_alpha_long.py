@@ -31,7 +31,7 @@ class TestJeepWk2AlphaLong(unittest.TestCase):
     self.assertTrue(cp.alphaLongitudinalAvailable)
     self.assertFalse(cp.openpilotLongitudinalControl)
     self.assertTrue(cp.pcmCruise)
-    # Still unavailable until #26842-class parse/FCW validation on WK2 (addrs alone are not enough).
+    # Stock ACC owns longitudinal; radar stays off without alpha long.
     self.assertTrue(cp.radarUnavailable)
     self.assertEqual(cp.safetyConfigs[0].safetyParam & ChryslerSafetyFlags.LONG_CONTROL, 0)
     self.assertTrue(brake_hold_supported(cp))
@@ -46,6 +46,18 @@ class TestJeepWk2AlphaLong(unittest.TestCase):
     self.assertTrue(cp.safetyConfigs[0].safetyParam & ChryslerSafetyFlags.LONG_CONTROL)
     self.assertFalse(brake_hold_supported(cp))
     self.assertFalse(aol_qualified(cp))
+    # Fusion radar is parsed (wk2_radar.py phantom filter) only with alpha long.
+    self.assertFalse(cp.radarUnavailable)
+
+  def test_alpha_long_without_radar_tracks_keeps_radar_off(self):
+    # A missing bus-1 radar would never parse valid and raise radarFault on every drive.
+    cp = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019, gen_empty_fingerprint(), [], True, False, False)
+    self.assertTrue(cp.openpilotLongitudinalControl)
+    self.assertTrue(cp.radarUnavailable)
+    partial = _fp_with_radar()
+    del partial[1][0x2d4]
+    cp = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019, partial, [], True, False, False)
+    self.assertTrue(cp.radarUnavailable)
 
   def test_alpha_long_hidden_on_release(self):
     cp = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019, _fp_with_radar(), [], True, True, False)
@@ -53,11 +65,14 @@ class TestJeepWk2AlphaLong(unittest.TestCase):
     self.assertFalse(cp.openpilotLongitudinalControl)
     self.assertTrue(cp.pcmCruise)
 
-  def test_radar_stays_unavailable_even_when_tracks_present(self):
-    # Presence proves hardware; #26842 was parse/FCW quality — do not auto-enable.
+  def test_radar_stays_unavailable_without_alpha_long(self):
+    # Track presence alone never enables radar; only the alpha-long path does.
     for fp in (gen_empty_fingerprint(), _fp_with_radar()):
       cp = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019, fp, [], False, False, False)
       self.assertTrue(cp.radarUnavailable)
+    for car in (CAR.JEEP_GRAND_CHEROKEE, CAR.CHRYSLER_PACIFICA_2020, CAR.DODGE_DURANGO):
+      cp = CarInterface.get_params(car, _fp_with_radar(), [], True, False, False)
+      self.assertTrue(cp.radarUnavailable, car)
 
   def test_older_wk2_has_no_alpha_long(self):
     cp = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE, gen_empty_fingerprint(), [], True, False, False)
