@@ -13,7 +13,7 @@ from opendbc.car.chrysler.values import CAR
 RADAR_TO_CAMERA = 1.52
 MIN_LEAD_PROB = 0.5
 MAX_ONCOMING_SPEED = -2.        # m/s over ground; anything faster toward us is never a lead
-RANGE_GATE_FRAC = 0.15          # of vision range; radar reads ~1.5-2.5 m long of vision at 10-40 m
+RANGE_GATE_FRAC = 0.15          # of vision range; vision reads ~5-10% short of radar beyond 8 m
 RANGE_GATE_MIN = 3.
 LATERAL_GATE_MIN = 1.5
 LATERAL_GATE_FRAC = 0.05

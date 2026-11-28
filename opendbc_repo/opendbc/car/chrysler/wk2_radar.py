@@ -13,13 +13,16 @@ and multipath returns fail that consistency check. Downstream consumers still
 never let radar act alone: radard only uses radar to refine a vision lead, and
 the planner only uses stationary radar objects to limit acceleration.
 
-Decoding, measured on 2026-11-28 WK2 routes against modelV2 leads:
-  c_ LONG_DIST  bits 34|11 Motorola, 0.073 m/LSB, reads ~0.75 m long vs vision.
-  c_ bearing    bits 18|11 Motorola (the DBC's LAT_DIST), ~-0.022 deg/LSB,
-                zero at raw 1034, positive raw delta = right of center. Oncoming-lane
-                clustering gives -0.022, matched vision leads -0.018 (wide spread);
+Decoding, measured on 2026-11-28 WK2 routes:
+  c_ LONG_DIST  bits 34|11 Motorola, 1/16 m/LSB. Calibrated on ~1,560 stationary
+                roadside tracks: with the DBC's 0.073 m/LSB their range closed at
+                1.164x GPS-corrected ego speed. Matches vision leads within 0.6 m at 3-8 m.
+  c_ bearing    bits 18|11 Motorola (the DBC's LAT_DIST), ~-0.0256 deg/LSB,
+                zero at raw 1034, positive raw delta = right of center. Fitted with
+                oncoming-lane clustering (vision leads give ~-0.021, wide spread);
                 the larger value keeps off-path objects further from the path.
-  d_ REL_SPEED  bits 17|10 Motorola, 0.2857 m/s/LSB, offset -146.278 m/s.
+  d_ REL_SPEED  bits 17|10 Motorola, 0.25 m/s/LSB, zero at raw 512. Agrees with
+                the LONG_DIST derivative to 1% over ~3,900 tracks.
 """
 import math
 from dataclasses import dataclass, field
@@ -28,12 +31,11 @@ C_ADDRS = tuple(range(0x2C2, 0x2D4 + 2, 2))
 D_ADDRS = tuple(range(0x2A2, 0x2B4 + 2, 2))
 RADAR_BUS = 1
 
-LONG_DIST_SCALE = 0.073
-LONG_DIST_BIAS = 0.75
+LONG_DIST_SCALE = 0.0625
 BEARING_ZERO_RAW = 1034
-BEARING_RAD_PER_LSB = math.radians(-0.022)
-REL_SPEED_SCALE = 0.2857
-REL_SPEED_OFFSET = -146.278
+BEARING_RAD_PER_LSB = math.radians(-0.0256)
+REL_SPEED_SCALE = 0.25
+REL_SPEED_OFFSET = -128.
 
 MIN_RANGE = 1.5
 MAX_RANGE = 150.
@@ -68,9 +70,8 @@ def decode_c(dat: bytes) -> tuple[float, float] | None:
   bearing = ((((dat[2] & 0x07) << 8) | dat[3]) - BEARING_ZERO_RAW) * BEARING_RAD_PER_LSB
   if not MIN_RANGE <= long_dist <= MAX_RANGE or abs(bearing) > MAX_BEARING:
     return None
-  d_rel = long_dist - LONG_DIST_BIAS
   # Bearing is right-positive in raw counts; the scale is negative so y is left-positive.
-  return d_rel, d_rel * math.tan(bearing)
+  return long_dist, long_dist * math.tan(bearing)
 
 
 def decode_d(dat: bytes) -> float | None:

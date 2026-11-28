@@ -6,14 +6,15 @@ from opendbc.can import CANPacker
 from opendbc.car import Bus, structs
 from opendbc.car.chrysler.radar_interface import RadarInterface
 from opendbc.car.chrysler.values import CAR, DBC
-from opendbc.car.chrysler.wk2_radar import (BEARING_ZERO_RAW, C_ADDRS, CONFIRM_HITS, D_ADDRS, LONG_DIST_BIAS, MAX_MISSES,
+from opendbc.car.chrysler.wk2_radar import (BEARING_ZERO_RAW, C_ADDRS, CONFIRM_HITS, D_ADDRS, LONG_DIST_SCALE, MAX_MISSES,
                                              REL_SPEED_OFFSET, REL_SPEED_SCALE, Wk2RadarTracker, decode_c, decode_d)
 
 CYCLE = 0.04  # 25 Hz radar cycle
+DBC_LONG_DIST_SCALE = 0.073  # private fusion DBC scale; reads 16% long on WK2
 
 
 def c_frame(long_dist, bearing_raw=BEARING_ZERO_RAW):
-  raw = round(long_dist / 0.073)
+  raw = round(long_dist / LONG_DIST_SCALE)
   dat = bytearray(8)
   dat[2], dat[3] = (bearing_raw >> 8) & 0x07, bearing_raw & 0xFF
   dat[4], dat[5] = (raw >> 8) & 0x07, raw & 0xFF
@@ -37,13 +38,15 @@ def cycle(tracker, objects, t):
 
 
 class TestWk2RadarDecode(unittest.TestCase):
-  def test_decode_matches_dbc_long_dist_and_rel_speed(self):
+  def test_decode_uses_wk2_scales_on_dbc_bit_layout(self):
+    # Same LONG_DIST bits as the DBC, rescaled: 411 counts is 30.003 m in the DBC, 25.69 m here.
     packer = CANPacker(DBC[CAR.JEEP_GRAND_CHEROKEE_2019][Bus.radar])
-    _, dat_c, _ = packer.make_can_msg('c_1', 1, {'LONG_DIST': 30.003, 'LAT_DIST': -994.83})
-    _, dat_d, _ = packer.make_can_msg('d_1', 1, {'REL_SPEED': -5.1426})
+    _, dat_c, _ = packer.make_can_msg('c_1', 1, {'LONG_DIST': 411 * DBC_LONG_DIST_SCALE, 'LAT_DIST': -994.83})
     d_rel, _ = decode_c(dat_c)
-    self.assertAlmostEqual(d_rel + LONG_DIST_BIAS, 30.003, delta=0.04)
-    self.assertAlmostEqual(decode_d(dat_d), -5.1426, delta=0.15)
+    self.assertAlmostEqual(d_rel, 411 * 0.0625, places=6)
+    # REL_SPEED: 0.25 m/s per count, zero at 512.
+    self.assertAlmostEqual(decode_d(d_frame(0.)), 0., places=6)
+    self.assertAlmostEqual(decode_d(bytes([0, 0, 0x01, 0xD8])), (0x1D8 - 512) * 0.25, places=6)
 
   def test_bearing_sign_and_zero(self):
     _, y0 = decode_c(c_frame(30.))
@@ -52,8 +55,8 @@ class TestWk2RadarDecode(unittest.TestCase):
     self.assertAlmostEqual(y0, 0., places=6)
     self.assertGreater(y_left, 0.)
     self.assertLess(y_right, 0.)
-    # ~-0.022 deg/LSB: 100 LSB at 30 m is ~1.15 m
-    self.assertAlmostEqual(y_left, (30. - LONG_DIST_BIAS) * math.tan(math.radians(2.2)), delta=0.01)
+    # ~-0.0256 deg/LSB: 100 LSB at 30 m is ~1.34 m
+    self.assertAlmostEqual(y_left, 30. * math.tan(math.radians(2.56)), delta=0.01)
 
   def test_empty_and_out_of_view_slots_are_dropped(self):
     self.assertIsNone(decode_c(c_frame(0.)))
