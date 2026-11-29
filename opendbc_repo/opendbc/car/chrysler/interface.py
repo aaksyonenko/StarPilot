@@ -3,7 +3,7 @@ from opendbc.car import get_safety_config, structs
 from opendbc.car.chrysler.carcontroller import CarController
 from opendbc.car.chrysler.carstate import CarState
 from opendbc.car.chrysler.radar_interface import RadarInterface
-from opendbc.car.chrysler.values import CAR, CUSW_CARS, RAM_HD, RAM_DT, RAM_CARS, WK2_2019_EU_DIESEL_ENGINE_FW, ChryslerFlags, \
+from opendbc.car.chrysler.values import CAR, CUSW_CARS, RAM_HD, RAM_DT, RAM_CARS, ChryslerFlags, \
   ChryslerSafetyFlags
 from opendbc.car.interfaces import CarInterfaceBase
 
@@ -19,6 +19,23 @@ class CarInterface(CarInterfaceBase):
   RadarInterface = RadarInterface
 
   DRIVABLE_GEARS = (structs.CarState.GearShifter.low,)
+
+  @staticmethod
+  def get_lateral_body_dimensions(cp):
+    from opendbc.car.chrysler.wk2_profile import body_dimensions
+    return body_dimensions(cp)
+
+  def update_button_enable(self, buttonEvents: list[structs.CarState.ButtonEvent]):
+    # SET+, SET−, and RES all engage this Jeep. Other cars keep the shared rule.
+    if self.CP.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019 and self.CP.openpilotLongitudinalControl:
+      button = structs.CarState.ButtonEvent.Type
+      for b in buttonEvents:
+        if b.type in (button.accelCruise, button.decelCruise, button.resumeCruise) and not b.pressed:
+          return True
+      return False
+    if self.CP.pcmCruise:
+      return False
+    return super().update_button_enable(buttonEvents)
 
   @staticmethod
   def _get_params(ret: structs.CarParams, candidate, fingerprint, car_fw, alpha_long, is_release, docs) -> structs.CarParams:
@@ -80,10 +97,10 @@ class CarInterface(CarInterfaceBase):
         # Softer high-speed P/I vs stock Jeep PID (ping-pong reports on this fingerprint).
         ret.lateralTuning.pid.kpV, ret.lateralTuning.pid.kiV = [[0.12, 0.22], [0.02, 0.035]]
         ret.flags |= ChryslerFlags.ALPHA_LONG_AVAILABLE.value
-        # Alpha long is experimental: available outside release builds (and for docs generation),
-        # and not on the EU diesel whose powertrain the torque envelope was not measured on.
-        eu_diesel = any(fw.ecu == 'engine' and fw.fwVersion in WK2_2019_EU_DIESEL_ENGINE_FW for fw in car_fw)
-        ret.alphaLongitudinalAvailable = ((not is_release) or docs) and not eu_diesel
+        # Alpha long is experimental: available outside release builds (and for docs generation).
+        # EU CRD and US gasoline share this fingerprint and this tune. Engine firmware is only
+        # an identification record; it is not consulted again while driving.
+        ret.alphaLongitudinalAvailable = (not is_release) or docs
         if alpha_long and ret.alphaLongitudinalAvailable:
           ret.openpilotLongitudinalControl = True
           ret.pcmCruise = False

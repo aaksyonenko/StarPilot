@@ -30,6 +30,17 @@ static const unsigned int CHRYSLER_LONG_DECEL_IDLE = 4094U;       // stock value
 static const unsigned int CHRYSLER_LONG_TORQUE_MIN = 1792U;       // -52 Nm
 static const unsigned int CHRYSLER_LONG_TORQUE_ZERO = 2000U;      // 0 Nm
 static const unsigned int CHRYSLER_LONG_TORQUE_MAX = 3520U;       // +380 Nm, stock peak 381.5
+// -2.0 m/s^2 standstill hold: raw = (phys + 16) / 0.004885. ±1 count covers packer rounding.
+static const unsigned int CHRYSLER_LONG_STANDSTILL_RAW = 2866U;
+static uint32_t chrysler_long_hold_tx_time;
+
+static bool chrysler_long_stock_owns(void) {
+  const unsigned int stock_decel_req = (chrysler_hold_stock[4] >> 4) & 0x7U;
+  const unsigned int stock_raw_decel = ((chrysler_hold_stock[2] & 0xFU) << 8) | chrysler_hold_stock[3];
+  return chrysler_oem_fcw || ((chrysler_hold_stock[6] & 1U) != 0U) ||
+         ((chrysler_hold_stock[5] & 0xC0U) != 0U) || (stock_decel_req > 1U) ||
+         ((stock_decel_req == 1U) && (stock_raw_decel < CHRYSLER_LONG_DECEL_MIN));
+}
 
 static bool chrysler_hold_ready(void) {
   const uint32_t now = microsecond_timer_get();
@@ -59,7 +70,8 @@ static void chrysler_rx_hook(const CANPacket_t *msg) {
   }
 
   // enter controls on rising edge of ACC, exit controls on ACC off
-  const unsigned int das_3_bus = (chrysler_platform == CHRYSLER_PACIFICA) ? 0U : 2U;
+  // Alpha long samples the camera bus. Bus 0 is our own TX once forwarding is blocked.
+  const unsigned int das_3_bus = chrysler_long_control ? 2U : ((chrysler_platform == CHRYSLER_PACIFICA) ? 0U : 2U);
   if (msg_matches(msg, CHRYSLER_ADDR(DAS_3), das_3_bus)) {
     bool cruise_engaged = GET_BIT(msg, 21U);
     // OP long uses stalk buttons for engage; stock ACC_ACTIVE is not the owner.
@@ -224,17 +236,21 @@ static bool chrysler_tx_hook(const CANPacket_t *msg) {
 
       // Yield DAS_3 to stock during OEM collision handling, faults, or braking beyond our envelope
       // (with or without stock ACC_ACTIVE, since AEB need not set it).
-      const unsigned int stock_decel_req = (chrysler_hold_stock[4] >> 4) & 0x7U;
-      const unsigned int stock_raw_decel = ((chrysler_hold_stock[2] & 0xFU) << 8) | chrysler_hold_stock[3];
-      const bool stock_owns = chrysler_oem_fcw || ((chrysler_hold_stock[6] & 1U) != 0U) ||
-                              ((chrysler_hold_stock[5] & 0xC0U) != 0U) || (stock_decel_req > 1U) ||
-                              ((stock_decel_req == 1U) && (stock_raw_decel < CHRYSLER_LONG_DECEL_MIN));
+      const bool stock_owns = chrysler_long_stock_owns();
 
       const uint32_t now = microsecond_timer_get();
       const bool stock_fresh = safety_get_ts_elapsed(now, chrysler_hold_stock_timestamp) <= 100000U;
-      tx = controls_allowed && stock_fresh && counter_ok && crc_ok && !stock_owns &&
+      // Disengaged standstill hold: only the -2.0 m/s^2 ACC_STANDSTILL frame, so a
+      // released factory stop can be bridged without opening the whole envelope.
+      const bool standstill_hold = !controls_allowed && braking_ok && GET_BIT(msg, 5U) &&
+                                   (raw_decel + 1U >= CHRYSLER_LONG_STANDSTILL_RAW) &&
+                                   (raw_decel <= CHRYSLER_LONG_STANDSTILL_RAW + 1U);
+      tx = (controls_allowed || standstill_hold) && stock_fresh && counter_ok && crc_ok && !stock_owns &&
            (braking_ok || torque_ok) &&
            ((msg->data[5] & 0xC0U) == 0U) && ((msg->data[6] & 1U) == 0U);
+      if (tx && standstill_hold) {
+        chrysler_long_hold_tx_time = now;
+      }
     } else {
       tx &= chrysler_hold_armed && chrysler_hold_ready() && ((chrysler_hold_stock[2] & 0x20U) == 0U) &&
             (raw_decel >= 2661U) && (raw_decel <= 3173U) && counter_ok &&
@@ -267,6 +283,7 @@ static safety_config chrysler_init(uint16_t param) {
   chrysler_hold_gear_counter = 0U;
   chrysler_hold_gear_timestamp = 0U;
   chrysler_hold_stock_timestamp = 0U;
+  chrysler_long_hold_tx_time = 0U;
   for (int i = 0; i < 8; i++) { chrysler_hold_stock[i] = 0U; }
 
   static const RxCheck chrysler_ram_dt_rx_checks[] = {
@@ -277,7 +294,7 @@ static safety_config chrysler_init(uint16_t param) {
     {.msg = {{CHRYSLER_RAM_DT_DAS_3, 2, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
   };
 
-  static const RxCheck chrysler_rx_checks[] = {
+  static RxCheck chrysler_rx_checks[] = {
     {.msg = {{CHRYSLER_EPS_2, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
     {.msg = {{CHRYSLER_ESP_1, 0, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
     {.msg = {{514, 0, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},
@@ -337,6 +354,8 @@ static safety_config chrysler_init(uint16_t param) {
 #endif
   } else {
     chrysler_platform = CHRYSLER_PACIFICA;
+    // Camera DAS_3 is bus 2. Stock ACC and brake-hold keep the forwarded bus 0 check.
+    chrysler_rx_checks[4].msg[0].bus = chrysler_long_control ? 2U : 0U;
     ret = BUILD_SAFETY_CFG(chrysler_rx_checks, CHRYSLER_TX_MSGS);
     if (chrysler_jeep_hold || chrysler_long_control) { SET_TX_MSGS(CHRYSLER_JEEP_HOLD_TX_MSGS, ret); }
   }
@@ -355,11 +374,29 @@ static void chrysler_optional_rx(const CANPacket_t *msg) {
   chrysler_long_button_rx(msg);
 }
 
+static bool chrysler_fwd_hook(int bus_num, int addr) {
+  // Drop the camera DAS_3 only while openpilot is the longitudinal owner.
+  // Stock ACC stays on the bus when disengaged, and stock FCW/AEB/faults are
+  // forwarded even while engaged. A disengaged standstill hold blocks the
+  // camera for the few frames we are transmitting that hold.
+  if (chrysler_long_control && bus_num == 2 && addr == (int)CHRYSLER_DAS_3 && !chrysler_long_stock_owns()) {
+    if (controls_allowed) {
+      return true;
+    }
+    if (chrysler_long_hold_tx_time != 0U &&
+        safety_get_ts_elapsed(microsecond_timer_get(), chrysler_long_hold_tx_time) <= 50000U) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const safety_hooks chrysler_hooks = {
   .init = chrysler_init,
   .rx = chrysler_rx_hook,
   .optional_rx = chrysler_optional_rx,
   .tx = chrysler_tx_hook,
+  .fwd = chrysler_fwd_hook,
   .get_counter = chrysler_get_counter,
   .get_checksum = chrysler_get_checksum,
   .compute_checksum = chrysler_compute_checksum,

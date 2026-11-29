@@ -46,12 +46,27 @@ def test_additions_are_scoped_to_the_existing_2019_jeep():
     assert found == (ADDED if identity == CAR.JEEP_GRAND_CHEROKEE_2019 else set())
 
 
-@pytest.mark.parametrize('alpha_long', (False, True))
-def test_diesel_retains_stock_acc_pid_and_native_limits(alpha_long):
-  cp = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019, {b: {} for b in range(8)}, firmware(), alpha_long, False, False)
+def test_diesel_stock_acc_keeps_native_limits():
+  cp = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019, {b: {} for b in range(8)}, firmware(), False, False, False)
   assert cp.pcmCruise and not cp.openpilotLongitudinalControl
   assert cp.safetyConfigs[0].safetyModel == structs.CarParams.SafetyModel.chrysler
   assert cp.safetyConfigs[0].safetyParam == 0
   assert cp.minSteerSpeed == 17.5 and cp.lateralTuning.which() == 'pid'
   assert cp.flags & ChryslerFlags.HIGHER_MIN_STEERING_SPEED
   assert not cp.flags & ChryslerFlags.STEERING_SPEED_BYPASS
+
+
+def test_diesel_alpha_long_matches_the_gasoline_wk2():
+  empty = {b: {} for b in range(8)}
+  diesel = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019, empty, firmware(), True, False, False)
+  gasoline = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019, empty, [], True, False, False)
+  assert diesel.alphaLongitudinalAvailable and gasoline.alphaLongitudinalAvailable
+  assert diesel.openpilotLongitudinalControl and not diesel.pcmCruise
+  assert diesel.safetyConfigs[0].safetyParam == gasoline.safetyConfigs[0].safetyParam
+  assert diesel.safetyConfigs[0].safetyParam & 16
+  assert diesel.minSteerSpeed == gasoline.minSteerSpeed == 17.5
+  assert diesel.minEnableSpeed == gasoline.minEnableSpeed == -1.
+  assert diesel.autoResumeSng and gasoline.autoResumeSng
+  assert list(diesel.lateralTuning.pid.kpV) == list(gasoline.lateralTuning.pid.kpV)
+  assert list(diesel.lateralTuning.pid.kiV) == list(gasoline.lateralTuning.pid.kiV)
+  assert not diesel.flags & ChryslerFlags.STEERING_SPEED_BYPASS

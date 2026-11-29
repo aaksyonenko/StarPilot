@@ -92,27 +92,30 @@ class CarState(CarStateBase):
 
     # cruise state
     cp_cruise = cp_cam if self.CP.carFingerprint in RAM_CARS else cp
-
-    ret.cruiseState.available = cp_cruise.vl["DAS_3"]["ACC_AVAILABLE"] == 1
-    ret.cruiseState.enabled = cp_cruise.vl["DAS_3"]["ACC_ACTIVE"] == 1
-    ret.cruiseState.speed = cp_cruise.vl["DAS_4"]["ACC_SET_SPEED_KPH"] * CV.KPH_TO_MS
-    ret.cruiseState.nonAdaptive = cp_cruise.vl["DAS_4"]["ACC_STATE"] in (1, 2)  # 1 NormalCCOn and 2 NormalCCSet
-    ret.cruiseState.standstill = cp_cruise.vl["DAS_3"]["ACC_STANDSTILL"] == 1
-    ret.accFaulted = cp_cruise.vl["DAS_3"]["ACC_FAULTED"] != 0
-
-    # Jeep brake-hold (both GC gens) and/or WK2-2019 alpha-long need a fresh DAS_3 source.
+    # Alpha long reads the camera's DAS_3 on bus 2. Panda blocks that frame from
+    # the car bus while openpilot owns longitudinal, so bus 0 would go stale.
     wk2_2019_long = (self.CP.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019 and
                      self.CP.openpilotLongitudinalControl)
+    cp_das3 = cp_cam if wk2_2019_long else cp_cruise
+
+    ret.cruiseState.available = cp_das3.vl["DAS_3"]["ACC_AVAILABLE"] == 1
+    ret.cruiseState.enabled = cp_das3.vl["DAS_3"]["ACC_ACTIVE"] == 1
+    ret.cruiseState.speed = cp_cruise.vl["DAS_4"]["ACC_SET_SPEED_KPH"] * CV.KPH_TO_MS
+    ret.cruiseState.nonAdaptive = cp_cruise.vl["DAS_4"]["ACC_STATE"] in (1, 2)  # 1 NormalCCOn and 2 NormalCCSet
+    ret.cruiseState.standstill = cp_das3.vl["DAS_3"]["ACC_STANDSTILL"] == 1
+    ret.accFaulted = cp_das3.vl["DAS_3"]["ACC_FAULTED"] != 0
+
+    # Jeep brake-hold (both GC gens) and/or WK2-2019 alpha-long need a fresh DAS_3 source.
     if self.CP.flags & ChryslerFlags.JEEP_BRAKE_HOLD_AVAILABLE or wk2_2019_long:
-      self.das_3 = dict(cp_cruise.vl["DAS_3"])
+      self.das_3 = dict(cp_das3.vl["DAS_3"])
       self.jeep_driver_cancel = bool(buttons["ACC_Cancel"])
-      self.das_3_timestamp = cp_cruise.ts_nanos["DAS_3"]["COUNTER"]
+      self.das_3_timestamp = cp_das3.ts_nanos["DAS_3"]["COUNTER"]
       if self.CP.flags & ChryslerFlags.JEEP_BRAKE_HOLD_AVAILABLE and not wk2_2019_long:
         ret.brakeHoldActive = self.brake_hold
 
     # WK2 2019 alpha-long only: software cruise from stalk; stock ACC_ACTIVE is not the owner.
     if wk2_2019_long:
-      ret.cruiseState.available = (cp_cruise.vl["DAS_3"]["ACC_AVAILABLE"] == 1 or
+      ret.cruiseState.available = (cp_das3.vl["DAS_3"]["ACC_AVAILABLE"] == 1 or
                                    cp_cruise.vl["DAS_4"]["ACC_STATE"] in (3, 4) or
                                    bool(buttons["Cruise_OnOff"] or buttons["ACC_OnOff"]))
       ret.cruiseState.nonAdaptive = False

@@ -119,8 +119,9 @@ WK2_2019_TORQUE_MAX = 380.0  # Nm, stock peak 381.5
 WK2_2019_ACC_DECEL_IDLE = 4.0  # ACC_DECEL value stock sends when it is not requesting braking
 WK2_2019_STANDSTILL_DECEL = -2.0  # m/s^2, stock and Jeep brake-hold standstill request
 WK2_2019_LONG_STEP = 1  # 100 Hz, the DAS_3 replacement cadence proven by Jeep brake hold
-# EU diesel engine firmware (opendbc issue 4101). The torque envelope above was measured on a
-# gasoline WK2, so alpha long stays unavailable on the diesel and it keeps stock ACC.
+# EU CRD engine firmware (opendbc issue 4101). It identifies this Jeep at fingerprint
+# time. The torque envelope above was measured on this vehicle's stock ACC and is the
+# shared WK2 2019 tune; alpha long does not branch on it while driving.
 WK2_2019_EU_DIESEL_ENGINE_FW = frozenset({b'68422857AD'})
 # While moving, stock radar ACC braking firmer than this is a floor on the OP request. Gentle stock
 # trims (e.g. stock set speed lagging OP's) are ignored so OP keeps its own speed target.

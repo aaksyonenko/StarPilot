@@ -46,7 +46,9 @@ class TestChryslerLongSafety(unittest.TestCase):
       ('ECM_5', {'Accelerator_Position': gas}),
       ('DAS_3', self.stock),
     ]:
-      self.assertTrue(self.safety.safety_rx_hook(self.packet(self.packer.make_can_msg(name, 0, values))))
+      # Camera DAS_3 arrives on bus 2. Alpha long samples it there and blocks the forward while engaged.
+      bus = 2 if name == 'DAS_3' else 0
+      self.assertTrue(self.safety.safety_rx_hook(self.packet(self.packer.make_can_msg(name, bus, values))))
     self.safety.safety_tick()
 
   def warm(self, ticks=20):
@@ -178,6 +180,29 @@ class TestChryslerLongSafety(unittest.TestCase):
     self.assertEqual(self.safety.set_safety_hooks(structs.CarParams.SafetyModel.chrysler, 0), 0)
     self.safety.set_controls_allowed(True)
     self.assertFalse(self.safety.safety_tx_hook(self.packet(self.long_cmd(0.5))))
+
+  def test_camera_das_3_blocked_only_while_openpilot_owns_it(self):
+    self.warm()
+    self.assertEqual(self.safety.safety_fwd_hook(2, 0x1F4), 0)
+    self.engage()
+    self.assertEqual(self.safety.safety_fwd_hook(2, 0x1F4), -1)
+    self.assertEqual(self.safety.safety_fwd_hook(2, 0x1F5), 0)
+    self.safety.set_controls_allowed(False)
+    self.assertEqual(self.safety.safety_fwd_hook(2, 0x1F4), 0)
+
+  def test_stock_fault_is_still_forwarded_while_engaged(self):
+    tick = self.engage()
+    self.stock['ACC_FAULTED'] = 1
+    self.feed_stock(tick)
+    self.assertEqual(self.safety.safety_fwd_hook(2, 0x1F4), 0)
+
+  def test_disengaged_standstill_hold_is_the_only_owner(self):
+    tick = self.warm()
+    self.assertFalse(self.safety.safety_tx_hook(self.packet(self.long_cmd(-1.0))))
+    self.feed_stock(tick)
+    hold = self.long_cmd(-2.0, stopping=True)
+    self.assertTrue(self.safety.safety_tx_hook(self.packet(hold)))
+    self.assertEqual(self.safety.safety_fwd_hook(2, 0x1F4), -1)
 
 
 if __name__ == '__main__':

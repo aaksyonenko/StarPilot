@@ -51,11 +51,20 @@ class TestStationaryObjectCap(unittest.TestCase):
     self.assertGreaterEqual(a, 0.)
     self.assertLessEqual(a, so.CREEP_ACCEL_V[-1])
 
-  def test_creep_profile_tapers_to_zero_toward_stop_distance(self):
+  def test_creep_profile_brakes_when_the_stop_gap_would_be_missed(self):
     caps = [so.creep_cap(d, 5., 6.) for d in (50., 30., 20., 10.)]
     self.assertEqual(caps, sorted(caps, reverse=True))
-    self.assertEqual(so.creep_cap(10., 5., 6.), 0.)
+    self.assertGreater(so.creep_cap(50., 5., 6.), 0.)
+    self.assertLess(so.creep_cap(10., 5., 6.), 0.)
+    self.assertGreaterEqual(so.creep_cap(10., 5., 6.), -so.COMFORT_DECEL)
     self.assertEqual(so.creep_cap(6., 0., 6.), 0.)
+
+  def test_confirmed_stopped_car_inside_the_gap_brakes(self):
+    cap = so.StationaryObjectCap(6.)
+    braking = self.run_frames(cap, [stopped(1, 8., v_ego=8.)], v_ego=8.)
+    self.assertIsNotNone(braking)
+    self.assertLess(braking, 0.)
+    self.assertGreaterEqual(braking, -so.COMFORT_DECEL)
 
   def test_ignores_moving_out_of_path_close_and_far_objects(self):
     cases = [so.Obstacle(1, 40., 0., 0.),          # moving with traffic at ego speed

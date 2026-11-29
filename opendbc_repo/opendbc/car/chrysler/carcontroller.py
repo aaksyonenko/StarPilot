@@ -36,6 +36,7 @@ class CarController(CarControllerBase):
     self.jeep_hold_cancelled = False
     self.jeep_cruise_was_active = False
     self.jeep_long_braking = False
+    self.jeep_long_standstill_hold = False
 
     self.packer = CANPacker(dbc_names[Bus.pt])
     self.params = CarControllerParams(CP)
@@ -158,14 +159,16 @@ class CarController(CarControllerBase):
     changed = counter != self.last_das_3_counter
     self.last_das_3_counter = counter
 
-    # Cooperative: only replace DAS_3 while OP long is actively engaged.
+    # One DAS_3 owner while engaged. While disengaged, stock ACC keeps the bus
+    # until it releases a standstill, then this hold is the only command.
     long_active = bool(CC.longActive and CC.enabled)
+    stock = CS.das_3
     if not long_active:
       self.accel_last = 0.0
       self.jeep_long_braking = False
+      self._disengaged_standstill_hold(CC, CS, can_sends, changed, stock)
       return
-
-    stock = CS.das_3
+    self.jeep_long_standstill_hold = False
     stock_decel_req = int(stock["ACC_DECEL_REQ"])
     stock_braking = bool(stock["ACC_ACTIVE"]) and stock_decel_req == 1
     stock_accel = float(stock["ACC_DECEL"])
@@ -214,6 +217,30 @@ class CarController(CarControllerBase):
     # Resume button helps OEM leave standstill when starting from a stop (provisional).
     if starting and self.frame % 10 == 0:
       can_sends.append(chryslercan.create_cruise_buttons(self.packer, CS.button_counter + 1, 0, resume=True))
+
+  def _disengaged_standstill_hold(self, CC, CS, can_sends, changed, stock):
+    """Bridge the factory 2 s ACC stop timeout while alpha long is selected but not engaged."""
+    out = CS.out
+    cancel = bool(CC.cruiseControl.cancel or CS.jeep_driver_cancel)
+    if (cancel or out.gasPressed or out.brakePressed or not out.standstill or
+        out.gearShifter not in (CarState.GearShifter.drive, CarState.GearShifter.low) or out.accFaulted):
+      self.jeep_long_standstill_hold = False
+      CS.brake_hold = False
+      return
+    stock_holding = bool(stock["ACC_ACTIVE"]) and int(stock["ACC_DECEL_REQ"]) == 1
+    if stock_holding:
+      self.jeep_long_standstill_hold = True
+      CS.brake_hold = False
+      return
+    if not self.jeep_long_standstill_hold:
+      CS.brake_hold = False
+      return
+    CS.brake_hold = True
+    can_sends.append(chryslercan.create_das_3_long_command(
+      self.packer, 2 if changed else 3, stock,
+      braking=True, accel=WK2_2019_STANDSTILL_DECEL, torque=self.params.TORQUE_MIN,
+      stopping=True, starting=False,
+    ))
 
   def update_jeep_brake_hold(self, CC, CS, now_nanos, can_sends, *, withdraw=False):
     # CAN Event/parser timestamps are BOOTTIME. Card passes MONOTONIC for

@@ -6,10 +6,10 @@ a departing lead). A persistent stationary radar track inside the model's
 predicted path limits positive acceleration to a creep profile that can still
 stop comfortably at the stop distance.
 
-The cap is always >= 0: it never commands braking, so a phantom or misjudged
-object can at worst soften acceleration. Braking stays with the vision lead
-(refined by radar in radard) and the stock FCW/AEB. Offline replay of both
-2026-11-28 routes: 3.8 s of capped acceleration in 42 min, each under 1.3 s.
+Far away, the cap only softens acceleration. Once a confirmed stopped track is
+inside the distance needed to finish at the stop gap, the cap may brake at the
+comfort rate. A single noisy point never qualifies: the track has to stay in
+the predicted path for PERSIST_FRAMES. Stock FCW/AEB still owns a hard stop.
 """
 import math
 
@@ -22,7 +22,7 @@ RADAR_TO_CAMERA = 1.52
 
 MAX_EGO_SPEED = 60. / 3.6       # urban approach aid only
 MAX_OBJECT_SPEED = 2.           # m/s over ground; stopped or barely rolling
-MIN_DISTANCE = 8.               # closer stopped leads are already the vision lead's job
+MIN_DISTANCE = 2.               # bumper noise stays out; the stop gap itself is still enforced
 MAX_DISTANCE = 60.
 LATERAL_GATE = 1.2              # m from the predicted path at the object range
 LATERAL_GATE_PER_M = 0.01       # bearing uncertainty grows with range
@@ -61,7 +61,10 @@ def path_lateral(path_x, path_y, distance):
 
 def creep_cap(distance, v_ego, stop_distance):
   v_allow = math.sqrt(2. * COMFORT_DECEL * max(distance - stop_distance, 0.))
-  return float(np.clip(CAP_GAIN * (v_allow - v_ego), 0., np.interp(distance, CREEP_ACCEL_BP, CREEP_ACCEL_V)))
+  raw = CAP_GAIN * (v_allow - v_ego)
+  if raw >= 0.:
+    return float(min(raw, np.interp(distance, CREEP_ACCEL_BP, CREEP_ACCEL_V)))
+  return float(max(raw, -COMFORT_DECEL))
 
 
 class StationaryObjectCap:
@@ -76,7 +79,7 @@ class StationaryObjectCap:
     self.last_distance = 0.
 
   def update(self, obstacles, path_x, path_y, v_ego, active):
-    """Return a non-negative acceleration cap, or None when nothing qualifies."""
+    """Return an acceleration cap, or None when nothing qualifies. Negative means brake."""
     if not active or not math.isfinite(v_ego) or v_ego > MAX_EGO_SPEED:
       self.in_path_frames.clear()
       return None

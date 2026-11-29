@@ -200,6 +200,43 @@ class TestJeepWk2LongController(unittest.TestCase):
     out, _ = self.step(0.5, accel_last=0.5, v_ego=10.0)
     self.assertEqual(out['ACC_DECEL_REQ'], 0)  # gentle stock trims do not override OP
 
+  def test_disengaged_standstill_hold_takes_over_when_stock_releases(self):
+    self.stock.update(ACC_ACTIVE=1, ACC_DECEL_REQ=1, ACC_DECEL=-2.0)
+    out = structs.CarState(canValid=True, vEgo=0.0, standstill=True, gearShifter=structs.CarState.GearShifter.drive)
+    CS = SimpleNamespace(
+      das_3=dict(self.stock), das_3_timestamp=NOW_NS, button_counter=0, brake_hold=False, jeep_driver_cancel=False, out=out,
+    )
+    CC = structs.CarControl(enabled=False, longActive=False)
+    sends = []
+    self.controller.update_jeep_wk2_2019_long(CC, CS, NOW_NS, sends)
+    self.assertFalse(any(frame[0] == 0x1F4 for frame in sends))
+    self.assertTrue(self.controller.jeep_long_standstill_hold)
+    CS.das_3 = dict(self.stock, ACC_ACTIVE=0, COUNTER=6)
+    sends = []
+    self.controller.update_jeep_wk2_2019_long(CC, CS, NOW_NS, sends)
+    self.assertEqual(sum(frame[0] == 0x1F4 for frame in sends), 1)
+    self.assertTrue(CS.brake_hold)
+
+
+class TestWk2EngageButtons(unittest.TestCase):
+  def _interface(self, alpha_long):
+    cp = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019, gen_empty_fingerprint(), [], alpha_long, False, False)
+    interface = CarInterface.__new__(CarInterface)
+    interface.CP = cp
+    return interface
+
+  def test_set_plus_and_resume_engage_alpha_long(self):
+    interface = self._interface(True)
+    button = structs.CarState.ButtonEvent.Type
+    for kind in (button.accelCruise, button.decelCruise, button.resumeCruise):
+      self.assertTrue(interface.update_button_enable([structs.CarState.ButtonEvent(type=kind, pressed=False)]))
+    self.assertFalse(interface.update_button_enable([structs.CarState.ButtonEvent(type=button.resumeCruise, pressed=True)]))
+
+  def test_stock_acc_does_not_use_the_alpha_long_buttons(self):
+    interface = self._interface(False)
+    button = structs.CarState.ButtonEvent.Type
+    self.assertFalse(interface.update_button_enable([structs.CarState.ButtonEvent(type=button.resumeCruise, pressed=False)]))
+
 
 if __name__ == '__main__':
   unittest.main()
