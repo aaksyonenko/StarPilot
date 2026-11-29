@@ -29,7 +29,7 @@ def qualified(cp, *, marked_only=False):
   wk2_2019 = cp.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019
   # ALPHA_LONG_AVAILABLE is WK2 2019-only; allow it in the flag mask for that fingerprint alone.
   if wk2_2019:
-    flags = _JEEP_FLAGS | ChryslerFlags.ALPHA_LONG_AVAILABLE
+    flags = _JEEP_FLAGS | ChryslerFlags.ALPHA_LONG_AVAILABLE | ChryslerFlags.WK2_EU_CRD
   elif jeep:
     flags = _JEEP_FLAGS
   else:

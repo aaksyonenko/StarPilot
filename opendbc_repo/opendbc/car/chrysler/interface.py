@@ -5,6 +5,7 @@ from opendbc.car.chrysler.carstate import CarState
 from opendbc.car.chrysler.radar_interface import RadarInterface
 from opendbc.car.chrysler.values import CAR, CUSW_CARS, RAM_HD, RAM_DT, RAM_CARS, ChryslerFlags, \
   ChryslerSafetyFlags
+from opendbc.car.chrysler.wk2_profile import curb_kg, eu_crd_from_firmware
 from opendbc.car.interfaces import CarInterfaceBase
 
 # Stock radar track addresses used by RadarInterface (bus 1). Presence means the
@@ -97,9 +98,12 @@ class CarInterface(CarInterfaceBase):
         # Softer high-speed P/I vs stock Jeep PID (ping-pong reports on this fingerprint).
         ret.lateralTuning.pid.kpV, ret.lateralTuning.pid.kiV = [[0.12, 0.22], [0.02, 0.035]]
         ret.flags |= ChryslerFlags.ALPHA_LONG_AVAILABLE.value
-        # Alpha long is experimental: available outside release builds (and for docs generation).
-        # EU CRD and US gasoline share this fingerprint and this tune. Engine firmware is only
-        # an identification record; it is not consulted again while driving.
+        # Engine FW selects the EU CRD Overland (air) vs gasoline curb/torque set once.
+        # The choice is stored on CarParams and is not re-checked while driving.
+        eu_crd = eu_crd_from_firmware(car_fw)
+        if eu_crd:
+          ret.flags |= ChryslerFlags.WK2_EU_CRD.value
+        ret.mass = curb_kg(eu_crd)
         ret.alphaLongitudinalAvailable = (not is_release) or docs
         if alpha_long and ret.alphaLongitudinalAvailable:
           ret.openpilotLongitudinalControl = True

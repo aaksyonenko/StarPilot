@@ -29,7 +29,7 @@ static const unsigned int CHRYSLER_LONG_BRAKE_DECEL_MAX = 3378U;  // +0.50 m/s^2
 static const unsigned int CHRYSLER_LONG_DECEL_IDLE = 4094U;       // stock value while not requesting braking
 static const unsigned int CHRYSLER_LONG_TORQUE_MIN = 1792U;       // -52 Nm
 static const unsigned int CHRYSLER_LONG_TORQUE_ZERO = 2000U;      // 0 Nm
-static const unsigned int CHRYSLER_LONG_TORQUE_MAX = 3520U;       // +380 Nm, stock peak 381.5
+static const unsigned int CHRYSLER_LONG_TORQUE_MAX = 4280U;       // +570 Nm, OEM 250 hp MultiJet peak
 // -2.0 m/s^2 standstill hold: raw = (phys + 16) / 0.004885. ±1 count covers packer rounding.
 static const unsigned int CHRYSLER_LONG_STANDSTILL_RAW = 2866U;
 static uint32_t chrysler_long_hold_tx_time;

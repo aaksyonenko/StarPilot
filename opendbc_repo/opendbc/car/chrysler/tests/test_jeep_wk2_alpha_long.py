@@ -147,9 +147,21 @@ class TestJeepWk2LongController(unittest.TestCase):
     self.assertAlmostEqual(out['ENGINE_TORQUE_REQUEST'], 62.27 + 113.64, delta=0.5)
     self.assertEqual(out['COUNTER'], (self.stock['COUNTER'] + 2) % 16)
 
-  def test_torque_is_capped_at_stock_peak(self):
+  def test_torque_is_capped_at_oem_peak(self):
+    # Gasoline default on this CP (no EU CRD flag): 353 Nm. CRD Overland uses 570.
     out, _ = self.step(2.0, accel_last=2.0, v_ego=20.0)
-    self.assertAlmostEqual(out['ENGINE_TORQUE_REQUEST'], 380.0, delta=0.3)
+    self.assertAlmostEqual(out['ENGINE_TORQUE_REQUEST'], self.controller.params.TORQUE_MAX, delta=0.3)
+    self.assertAlmostEqual(self.controller.params.TORQUE_MAX, 353.0, delta=0.1)
+
+  def test_eu_crd_overland_allows_oem_570_nm(self):
+    from opendbc.car.chrysler.tests.test_eu_diesel_firmware import firmware
+    cp = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019, gen_empty_fingerprint(), firmware(), True, False, False)
+    self.assertTrue(cp.flags & ChryslerFlags.WK2_EU_CRD)
+    controller = CarController(DBC[cp.carFingerprint], cp)
+    # OEM MultiJet peak. The Nov 28 ACC feedforward only reaches ~454 Nm at +2 m/s²;
+    # the ceiling is the factory limit, not the soft ACC request seen in those logs.
+    self.assertAlmostEqual(controller.params.TORQUE_MAX, 570.0, delta=0.1)
+    self.assertGreater(controller.params.TORQUE_MAX, 454.0)
 
   def test_braking_mode_and_hysteresis(self):
     out, _ = self.step(-1.5, accel_last=-1.5)

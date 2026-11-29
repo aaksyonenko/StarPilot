@@ -103,7 +103,7 @@ class TestChryslerLongSafety(unittest.TestCase):
   def test_envelope_accepts_stock_measured_modes(self):
     tick = self.engage()
     requests = [(a, 0.0) for a in (-3.5, -2.0, -0.5, -0.001)]
-    requests += [(0.0, t) for t in (WK2_2019_TORQUE_MIN, 0.0, 175.0, 380.0)]
+    requests += [(0.0, t) for t in (WK2_2019_TORQUE_MIN, 0.0, 175.0, 570.0)]
     for accel, torque in requests:
       self.feed_stock(tick)
       tick += 1
@@ -115,7 +115,7 @@ class TestChryslerLongSafety(unittest.TestCase):
     self.feed_stock(tick)
     denied = {
       'decel below -3.5': self.long_cmd(-3.6),
-      'torque above 380 Nm': self.long_cmd(0.5, torque=400.0),
+      'torque above 570 Nm': self.long_cmd(0.5, torque=600.0),
       'torque below -52 Nm': self.long_cmd(0.5, torque=-60.0),
       # torque-mode ACC_DECEL other than the stock idle value (pre-fix behaviour)
       'torque mode with real decel': self.resign(self.long_cmd(0.5), lambda d: d.__setitem__(3, d[3] - 1)),

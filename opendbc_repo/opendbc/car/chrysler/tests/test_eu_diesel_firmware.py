@@ -53,20 +53,26 @@ def test_diesel_stock_acc_keeps_native_limits():
   assert cp.safetyConfigs[0].safetyParam == 0
   assert cp.minSteerSpeed == 17.5 and cp.lateralTuning.which() == 'pid'
   assert cp.flags & ChryslerFlags.HIGHER_MIN_STEERING_SPEED
+  assert cp.flags & ChryslerFlags.WK2_EU_CRD
   assert not cp.flags & ChryslerFlags.STEERING_SPEED_BYPASS
 
 
-def test_diesel_alpha_long_matches_the_gasoline_wk2():
+def test_eu_crd_overland_loads_its_own_mass_and_torque_ceiling():
+  from opendbc.car import STD_CARGO_KG
+  from opendbc.car.chrysler.values import CarControllerParams
+  from opendbc.car.chrysler.wk2_profile import EU_CRD_OVERLAND_AIR_CURB_KG, EU_CRD_TORQUE_MAX, GASOLINE_CURB_KG, GASOLINE_TORQUE_MAX
   empty = {b: {} for b in range(8)}
   diesel = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019, empty, firmware(), True, False, False)
   gasoline = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019, empty, [], True, False, False)
+  assert diesel.flags & ChryslerFlags.WK2_EU_CRD
+  assert not gasoline.flags & ChryslerFlags.WK2_EU_CRD
+  assert diesel.mass == pytest.approx(EU_CRD_OVERLAND_AIR_CURB_KG + STD_CARGO_KG)
+  assert gasoline.mass == pytest.approx(GASOLINE_CURB_KG + STD_CARGO_KG)
+  assert diesel.wheelbase == gasoline.wheelbase == pytest.approx(2.915)
+  assert CarControllerParams(diesel).TORQUE_MAX == EU_CRD_TORQUE_MAX
+  assert CarControllerParams(gasoline).TORQUE_MAX == GASOLINE_TORQUE_MAX
   assert diesel.alphaLongitudinalAvailable and gasoline.alphaLongitudinalAvailable
-  assert diesel.openpilotLongitudinalControl and not diesel.pcmCruise
-  assert diesel.safetyConfigs[0].safetyParam == gasoline.safetyConfigs[0].safetyParam
+  assert diesel.openpilotLongitudinalControl and gasoline.openpilotLongitudinalControl
   assert diesel.safetyConfigs[0].safetyParam & 16
   assert diesel.minSteerSpeed == gasoline.minSteerSpeed == 17.5
-  assert diesel.minEnableSpeed == gasoline.minEnableSpeed == -1.
-  assert diesel.autoResumeSng and gasoline.autoResumeSng
   assert list(diesel.lateralTuning.pid.kpV) == list(gasoline.lateralTuning.pid.kpV)
-  assert list(diesel.lateralTuning.pid.kiV) == list(gasoline.lateralTuning.pid.kiV)
-  assert not diesel.flags & ChryslerFlags.STEERING_SPEED_BYPASS

@@ -26,6 +26,9 @@ class ChryslerFlags(IntFlag):
   JEEP_BRAKE_HOLD_AVAILABLE = 8
   # JEEP_GRAND_CHEROKEE_2019 only: fingerprint admits alpha longitudinal (DAS_3 OP long).
   ALPHA_LONG_AVAILABLE = 16
+  # JEEP_GRAND_CHEROKEE_2019 only: EU 3.0 CRD (engine FW in WK2_2019_EU_DIESEL_ENGINE_FW).
+  # Set once at identification; persisted on CarParams with the fingerprint.
+  WK2_EU_CRD = 32
 
 
 @dataclass
@@ -88,7 +91,9 @@ class CAR(Platforms):
 
   JEEP_GRAND_CHEROKEE_2019 = ChryslerPlatformConfig(  # includes 2020 Trailhawk
     [ChryslerCarDocs("Jeep Grand Cherokee 2019-21")],
-    JEEP_GRAND_CHEROKEE.specs,
+    # Default row is US 3.6 Limited 4WD curb + OEM wheelbase. EU CRD Overland air
+    # mass is applied in interface.py when engine FW matches.
+    ChryslerCarSpecs(mass=2153., wheelbase=2.915, steerRatio=16.7),
   )
 
   # Ram
@@ -107,33 +112,22 @@ class CAR(Platforms):
   )
 
 
-# JEEP_GRAND_CHEROKEE_2019-only long envelopes. Not for other Chrysler.
-# Measured from ~76k stock-ACC-active DAS_3 frames (routes 0000000b / 0000000e):
-#   braking (ACC_DECEL_REQ=1): ACC_DECEL -4.00..+0.45 m/s^2, -2.0 while held at standstill
-#   not braking (ACC_DECEL_REQ=0): ACC_DECEL is always raw 4094 (+4.0), an idle value, not an accel
-#   ENGINE_TORQUE_REQUEST -49..+381 Nm; ENGINE_TORQUE_REQUEST_MAX=1 whenever not braking
-WK2_2019_ACCEL_MIN = -3.5  # m/s^2, openpilot standard; stock ACC/FCW reached -4.0
-WK2_2019_ACCEL_MAX = 2.0   # m/s^2, openpilot standard; stock ACC p99 aEgo 1.8
-WK2_2019_TORQUE_MIN = -52.0  # Nm, coast/brake-phase request
-WK2_2019_TORQUE_MAX = 380.0  # Nm, stock peak 381.5
-WK2_2019_ACC_DECEL_IDLE = 4.0  # ACC_DECEL value stock sends when it is not requesting braking
-WK2_2019_STANDSTILL_DECEL = -2.0  # m/s^2, stock and Jeep brake-hold standstill request
-WK2_2019_LONG_STEP = 1  # 100 Hz, the DAS_3 replacement cadence proven by Jeep brake hold
-# EU CRD engine firmware (opendbc issue 4101). It identifies this Jeep at fingerprint
-# time. The torque envelope above was measured on this vehicle's stock ACC and is the
-# shared WK2 2019 tune; alpha long does not branch on it while driving.
+# JEEP_GRAND_CHEROKEE_2019 long helpers. Variant torque ceilings are selected in
+# CarControllerParams from wk2_profile (EU CRD OEM 570 Nm vs gasoline 353 Nm).
+# Accel and the torque feedforward are the Nov 28 CRD stock-ACC fit.
+WK2_2019_ACCEL_MIN = -3.5
+WK2_2019_ACCEL_MAX = 2.0
+WK2_2019_TORQUE_MIN = -52.0
+WK2_2019_ACC_DECEL_IDLE = 4.0
+WK2_2019_STANDSTILL_DECEL = -2.0
+WK2_2019_LONG_STEP = 1
 WK2_2019_EU_DIESEL_ENGINE_FW = frozenset({b'68422857AD'})
-# While moving, stock radar ACC braking firmer than this is a floor on the OP request. Gentle stock
-# trims (e.g. stock set speed lagging OP's) are ignored so OP keeps its own speed target.
-WK2_2019_STOCK_BRAKE_FLOOR = -1.0  # m/s^2
-# Braking/torque mode hysteresis; stock keeps ACC_DECEL_REQ up to +0.45 before switching to torque.
-WK2_2019_BRAKE_ENTER = -0.1  # m/s^2
-WK2_2019_BRAKE_EXIT = 0.1  # m/s^2
-# Torque feedforward fitted to stock ENGINE_TORQUE_REQUEST vs. aEgo 0.4 s later, per speed band:
-# torque = base(v) + gain(v) * accel. The longitudinal PID corrects the residual.
-WK2_2019_TORQUE_SPEED_BP = [0., 11., 17.]  # m/s
-WK2_2019_TORQUE_BASE_V = [55., 71., 124.]  # Nm at zero accel (road load)
-WK2_2019_TORQUE_GAIN_V = [100., 130., 165.]  # Nm per m/s^2
+WK2_2019_STOCK_BRAKE_FLOOR = -1.0
+WK2_2019_BRAKE_ENTER = -0.1
+WK2_2019_BRAKE_EXIT = 0.1
+WK2_2019_TORQUE_SPEED_BP = [0., 11., 17.]
+WK2_2019_TORQUE_BASE_V = [55., 71., 124.]
+WK2_2019_TORQUE_GAIN_V = [100., 130., 165.]
 
 
 class CarControllerParams:
@@ -142,11 +136,13 @@ class CarControllerParams:
     self.STEER_ERROR_MAX = 80
     # Longitudinal limits exist only for WK2 2019 alpha-long; other fingerprints leave these unset.
     if CP.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019:
-      self.ACCEL_MIN = WK2_2019_ACCEL_MIN
-      self.ACCEL_MAX = WK2_2019_ACCEL_MAX
-      self.TORQUE_MIN = WK2_2019_TORQUE_MIN
-      self.TORQUE_MAX = WK2_2019_TORQUE_MAX
-      self.LONG_STEP = WK2_2019_LONG_STEP
+      from opendbc.car.chrysler.wk2_profile import long_limits_for
+      limits = long_limits_for(CP)
+      self.ACCEL_MIN = limits.accel_min
+      self.ACCEL_MAX = limits.accel_max
+      self.TORQUE_MIN = limits.torque_min
+      self.TORQUE_MAX = limits.torque_max
+      self.LONG_STEP = limits.long_step
     if CP.carFingerprint in RAM_HD:
       self.STEER_DELTA_UP = 14
       self.STEER_DELTA_DOWN = 14
