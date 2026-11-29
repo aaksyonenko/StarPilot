@@ -3,9 +3,9 @@ from opendbc.car import get_safety_config, structs
 from opendbc.car.chrysler.carcontroller import CarController
 from opendbc.car.chrysler.carstate import CarState
 from opendbc.car.chrysler.radar_interface import RadarInterface
-from opendbc.car.chrysler.values import CAR, CUSW_CARS, RAM_HD, RAM_DT, RAM_CARS, ChryslerFlags, \
+from opendbc.car.chrysler.values import CAR, CUSW_CARS, RAM_HD, RAM_DT, RAM_CARS, WK2_2019, ChryslerFlags, \
   ChryslerSafetyFlags
-from opendbc.car.chrysler.wk2_profile import curb_kg, eu_crd_from_firmware
+from opendbc.car.chrysler.wk2 import PROFILE_BY_FP, body_dimensions
 from opendbc.car.interfaces import CarInterfaceBase
 
 # Stock radar track addresses used by RadarInterface (bus 1). Presence means the
@@ -23,12 +23,11 @@ class CarInterface(CarInterfaceBase):
 
   @staticmethod
   def get_lateral_body_dimensions(cp):
-    from opendbc.car.chrysler.wk2_profile import body_dimensions
     return body_dimensions(cp)
 
   def update_button_enable(self, buttonEvents: list[structs.CarState.ButtonEvent]):
     # SET+, SET−, and RES all engage this Jeep. Other cars keep the shared rule.
-    if self.CP.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019 and self.CP.openpilotLongitudinalControl:
+    if self.CP.carFingerprint in WK2_2019 and self.CP.openpilotLongitudinalControl:
       button = structs.CarState.ButtonEvent.Type
       for b in buttonEvents:
         if b.type in (button.accelCruise, button.decelCruise, button.resumeCruise) and not b.pressed:
@@ -67,7 +66,8 @@ class CarInterface(CarInterfaceBase):
     CarInterfaceBase.configure_torque_tune(candidate, ret.lateralTuning)
     if candidate not in RAM_CARS:
       # Newer FW versions standard on the following platforms, or flashed by a dealer onto older platforms have a higher minimum steering speed.
-      new_eps_platform = candidate in (CAR.CHRYSLER_PACIFICA_2019_HYBRID, CAR.CHRYSLER_PACIFICA_2020, CAR.JEEP_GRAND_CHEROKEE_2019, CAR.DODGE_DURANGO)
+      new_eps_platform = candidate in (CAR.CHRYSLER_PACIFICA_2019_HYBRID, CAR.CHRYSLER_PACIFICA_2020,
+                                       *WK2_2019, CAR.DODGE_DURANGO)
       new_eps_firmware = any(fw.ecu == 'eps' and fw.fwVersion[:4] >= b"6841" for fw in car_fw)
       if new_eps_platform or new_eps_firmware:
         ret.flags |= ChryslerFlags.HIGHER_MIN_STEERING_SPEED.value
@@ -84,7 +84,7 @@ class CarInterface(CarInterfaceBase):
     elif candidate == CAR.JEEP_CHEROKEE_5TH_GEN:
       ret.steerActuatorDelay = 0.15
 
-    elif candidate in (CAR.JEEP_GRAND_CHEROKEE, CAR.JEEP_GRAND_CHEROKEE_2019):
+    elif candidate == CAR.JEEP_GRAND_CHEROKEE or candidate in WK2_2019:
       ret.steerActuatorDelay = 0.2
       ret.flags |= ChryslerFlags.JEEP_BRAKE_HOLD_AVAILABLE.value
 
@@ -93,17 +93,13 @@ class CarInterface(CarInterfaceBase):
       ret.lateralTuning.pid.kpV, ret.lateralTuning.pid.kiV = [[0.15, 0.30], [0.03, 0.05]]
       ret.lateralTuning.pid.kf = 0.00006
 
-      # --- JEEP_GRAND_CHEROKEE_2019 (WK2 2019-21) only; do not apply to other Chrysler/Jeep ---
-      if candidate == CAR.JEEP_GRAND_CHEROKEE_2019:
+      # --- WK2 2019-21 only; do not apply to other Chrysler/Jeep ---
+      if candidate in WK2_2019:
         # Softer high-speed P/I vs stock Jeep PID (ping-pong reports on this fingerprint).
         ret.lateralTuning.pid.kpV, ret.lateralTuning.pid.kiV = [[0.12, 0.22], [0.02, 0.035]]
         ret.flags |= ChryslerFlags.ALPHA_LONG_AVAILABLE.value
-        # Engine FW selects the EU CRD Overland (air) vs gasoline curb/torque set once.
-        # The choice is stored on CarParams and is not re-checked while driving.
-        eu_crd = eu_crd_from_firmware(car_fw)
-        if eu_crd:
-          ret.flags |= ChryslerFlags.WK2_EU_CRD.value
-        ret.mass = curb_kg(eu_crd)
+        # Curb from the fingerprint's profile (resolved once; not re-checked while driving).
+        ret.mass = PROFILE_BY_FP[candidate].curb_kg
         ret.alphaLongitudinalAvailable = (not is_release) or docs
         if alpha_long and ret.alphaLongitudinalAvailable:
           ret.openpilotLongitudinalControl = True

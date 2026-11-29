@@ -1,6 +1,6 @@
 """Jeep Grand Cherokee 2019-21 (WK2) fusion-radar decoder and phantom filter.
 
-Only used for JEEP_GRAND_CHEROKEE_2019 with alpha longitudinal enabled. The
+Only used for WK2 2019-21 fingerprints with alpha longitudinal enabled. The
 private fusion DBC's LAT_DIST scale is wrong for this radar (it decodes to
 about -995 m), and the ten c_/d_ message slots are not stable track IDs: objects
 move between slots. Publishing those slots directly is what produced the

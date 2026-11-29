@@ -14,7 +14,7 @@ the predicted path for PERSIST_FRAMES. Stock FCW/AEB still owns a hard stop.
 import math
 
 import numpy as np
-from opendbc.car.chrysler.values import CAR
+from opendbc.car.chrysler.values import WK2_2019
 
 SOURCES = ('carState', 'radarTracks', 'modelV2', 'carControl', 'selfdriveState')
 MAX_AGE_NS = 250_000_000
@@ -36,7 +36,7 @@ CREEP_ACCEL_V = [0.3, 0.8]
 
 def owner_for(cp, stop_distance):
   try:
-    if (cp.brand == 'chrysler' and cp.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019 and
+    if (cp.brand == 'chrysler' and cp.carFingerprint in WK2_2019 and
         cp.openpilotLongitudinalControl and not cp.radarUnavailable):
       return StationaryObjectCap(stop_distance)
   except (AttributeError, TypeError, ValueError):

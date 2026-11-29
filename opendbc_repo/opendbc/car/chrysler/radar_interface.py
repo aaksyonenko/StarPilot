@@ -2,7 +2,7 @@
 from opendbc.can import CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.interfaces import RadarInterfaceBase
-from opendbc.car.chrysler.values import CAR, DBC
+from opendbc.car.chrysler.values import CAR, DBC, WK2_2019
 from opendbc.car.chrysler.wk2_radar import RADAR_BUS, Wk2RadarTracker
 
 RADAR_MSGS_C = list(range(0x2c2, 0x2d4+2, 2))  # c_ messages 706,...,724
@@ -46,7 +46,7 @@ class RadarInterface(RadarInterfaceBase):
     self.updated_messages = set()
     self.trigger_msg = LAST_MSG
     # WK2 2019 alpha long only: raw decode + phantom filter, see wk2_radar.py.
-    self.wk2 = Wk2RadarTracker() if CP.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019 and not CP.radarUnavailable else None
+    self.wk2 = Wk2RadarTracker() if CP.carFingerprint in WK2_2019 and not CP.radarUnavailable else None
     self.wk2_confirmed = []
 
   def update(self, can_strings):

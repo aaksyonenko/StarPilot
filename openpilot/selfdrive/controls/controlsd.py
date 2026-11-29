@@ -172,7 +172,7 @@ class Controls:
     self._prev_lkas_button_pressed = False
     if self.CP.carFingerprint == "SUBARU_LEGACY_2025":
       self._refresh_subaru_aol_setting(0, force=True)
-    from opendbc.car.chrysler.wk2_profile import line_center
+    from opendbc.car.chrysler.wk2 import line_center
     anchor = line_center(self.CP)
     line_spacing, min_line_clearance = (None, None) if anchor is None else anchor
     self.lane_centering_controller = (

@@ -8,7 +8,7 @@ Chrysler radar points into phantom close leads in
 https://github.com/commaai/openpilot/issues/26842. On the 2026-11-28 WK2 logs
 that path picks up oncoming traffic crossing in front of a stopped car.
 """
-from opendbc.car.chrysler.values import CAR
+from opendbc.car.chrysler.values import WK2_2019
 
 RADAR_TO_CAMERA = 1.52
 MIN_LEAD_PROB = 0.5
@@ -23,7 +23,7 @@ SPEED_GATE_MIN = 2.
 
 def enabled_for(cp):
   try:
-    return (cp.brand == 'chrysler' and cp.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019 and
+    return (cp.brand == 'chrysler' and cp.carFingerprint in WK2_2019 and
             cp.openpilotLongitudinalControl and not cp.radarUnavailable)
   except (AttributeError, TypeError, ValueError):
     return False

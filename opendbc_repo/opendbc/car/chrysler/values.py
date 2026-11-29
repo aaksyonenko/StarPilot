@@ -14,7 +14,7 @@ class ChryslerSafetyFlags(IntFlag):
   RAM_HD = 2
   JEEP_BRAKE_HOLD = 4
   AOL_PACIFICA_HYBRID_SET_GUARD = 8
-  # JEEP_GRAND_CHEROKEE_2019 only (alpha long). Distinct from JEEP_BRAKE_HOLD.
+  # WK2 2019-21 alpha long only. Distinct from JEEP_BRAKE_HOLD.
   LONG_CONTROL = 16
 
 
@@ -24,11 +24,8 @@ class ChryslerFlags(IntFlag):
   HAS_BSM = 2  # blind spot monitoring
   STEERING_SPEED_BYPASS = 4
   JEEP_BRAKE_HOLD_AVAILABLE = 8
-  # JEEP_GRAND_CHEROKEE_2019 only: fingerprint admits alpha longitudinal (DAS_3 OP long).
+  # WK2 2019-21 fingerprints: admits alpha longitudinal (DAS_3 OP long).
   ALPHA_LONG_AVAILABLE = 16
-  # JEEP_GRAND_CHEROKEE_2019 only: EU 3.0 CRD (engine FW in WK2_2019_EU_DIESEL_ENGINE_FW).
-  # Set once at identification; persisted on CarParams with the fingerprint.
-  WK2_EU_CRD = 32
 
 
 @dataclass
@@ -89,11 +86,15 @@ class CAR(Platforms):
     ChryslerCarSpecs(mass=1778., wheelbase=2.71, steerRatio=16.7),
   )
 
-  JEEP_GRAND_CHEROKEE_2019 = ChryslerPlatformConfig(  # includes 2020 Trailhawk
+  JEEP_GRAND_CHEROKEE_2019 = ChryslerPlatformConfig(  # US 3.6 Pentastar; includes 2020 Trailhawk
     [ChryslerCarDocs("Jeep Grand Cherokee 2019-21")],
-    # Default row is US 3.6 Limited 4WD curb + OEM wheelbase. EU CRD Overland air
-    # mass is applied in interface.py when engine FW matches.
+    # us_36_gas profile: Limited 4WD curb. Other 3.6 trims share 353 Nm.
     ChryslerCarSpecs(mass=2153., wheelbase=2.915, steerRatio=16.7),
+  )
+  JEEP_GRAND_CHEROKEE_2019_EU_CRD = ChryslerPlatformConfig(
+    [ChryslerCarDocs("Jeep Grand Cherokee 2019-21 EU CRD")],
+    # eu_crd_overland_air profile: Overland air Masse fahrbereit + OEM 570 Nm.
+    ChryslerCarSpecs(mass=2522., wheelbase=2.915, steerRatio=16.7),
   )
 
   # Ram
@@ -112,9 +113,7 @@ class CAR(Platforms):
   )
 
 
-# JEEP_GRAND_CHEROKEE_2019 long helpers. Variant torque ceilings are selected in
-# CarControllerParams from wk2_profile (EU CRD OEM 570 Nm vs gasoline 353 Nm).
-# Accel and the torque feedforward are the Nov 28 CRD stock-ACC fit.
+# WK2 2019-21 long helpers. Variant ceilings come from wk2 profiles; accel/FF from platform.
 WK2_2019_ACCEL_MIN = -3.5
 WK2_2019_ACCEL_MAX = 2.0
 WK2_2019_TORQUE_MIN = -52.0
@@ -129,14 +128,17 @@ WK2_2019_TORQUE_SPEED_BP = [0., 11., 17.]
 WK2_2019_TORQUE_BASE_V = [55., 71., 124.]
 WK2_2019_TORQUE_GAIN_V = [100., 130., 165.]
 
+# Defined before CarControllerParams so fingerprint membership is available at import.
+WK2_2019 = frozenset({CAR.JEEP_GRAND_CHEROKEE_2019, CAR.JEEP_GRAND_CHEROKEE_2019_EU_CRD})
+
 
 class CarControllerParams:
   def __init__(self, CP):
     self.STEER_STEP = 2  # 50 Hz
     self.STEER_ERROR_MAX = 80
-    # Longitudinal limits exist only for WK2 2019 alpha-long; other fingerprints leave these unset.
-    if CP.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019:
-      from opendbc.car.chrysler.wk2_profile import long_limits_for
+    # Longitudinal limits exist only for WK2 2019-21 alpha-long; other fingerprints leave these unset.
+    if CP.carFingerprint in WK2_2019:
+      from opendbc.car.chrysler.wk2 import long_limits_for
       limits = long_limits_for(CP)
       self.ACCEL_MIN = limits.accel_min
       self.ACCEL_MAX = limits.accel_max
@@ -168,8 +170,6 @@ RAM_DT = {CAR.RAM_1500_5TH_GEN, }
 RAM_HD = {CAR.RAM_HD_5TH_GEN, }
 RAM_CARS = RAM_DT | RAM_HD
 CUSW_CARS = {CAR.JEEP_CHEROKEE_5TH_GEN, }
-# Port changes in this PR target this fingerprint only (admin may broaden later).
-WK2_2019 = {CAR.JEEP_GRAND_CHEROKEE_2019, }
 
 
 CHRYSLER_VERSION_REQUEST = bytes([uds.SERVICE_TYPE.READ_DATA_BY_IDENTIFIER]) + \

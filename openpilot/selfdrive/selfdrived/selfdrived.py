@@ -36,7 +36,7 @@ from openpilot.selfdrive.selfdrived.helpers import (ExcessiveActuationCheck, jet
 from openpilot.starpilot.models import jetlink_adapter
 from openpilot.system.manager.process_health import driving_process_failures
 from openpilot.selfdrive.selfdrived.state import StateMachine
-from opendbc.car.chrysler.wk2_profile import initial_cruise_set_allowed
+from opendbc.car.chrysler.wk2 import initial_cruise_set_allowed
 from opendbc.car.gm.aol import qualified_gm
 from openpilot.starpilot.aol.panda_faults import blocking_fault_list
 from openpilot.starpilot.aol.vehicle import native_bootstrap_supported

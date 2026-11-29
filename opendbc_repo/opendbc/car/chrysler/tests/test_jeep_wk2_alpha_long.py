@@ -83,7 +83,7 @@ class TestJeepWk2AlphaLong(unittest.TestCase):
   def test_gap_stalk_distance_plus_is_wk2_2019_only(self):
     from pathlib import Path
     src = (Path(__file__).resolve().parents[1] / 'carstate.py').read_text()
-    self.assertIn('JEEP_GRAND_CHEROKEE_2019', src)
+    self.assertIn('WK2_2019', src)
     self.assertIn('ACC_Distance_Inc', src)
     # Older Chrysler keeps Distance_Dec-only path.
     self.assertIn('self.distance_button = buttons["ACC_Distance_Dec"]', src)
@@ -155,8 +155,8 @@ class TestJeepWk2LongController(unittest.TestCase):
 
   def test_eu_crd_overland_allows_oem_570_nm(self):
     from opendbc.car.chrysler.tests.test_eu_diesel_firmware import firmware
-    cp = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019, gen_empty_fingerprint(), firmware(), True, False, False)
-    self.assertTrue(cp.flags & ChryslerFlags.WK2_EU_CRD)
+    cp = CarInterface.get_params(CAR.JEEP_GRAND_CHEROKEE_2019_EU_CRD, gen_empty_fingerprint(), firmware(), True, False, False)
+    self.assertEqual(cp.carFingerprint, CAR.JEEP_GRAND_CHEROKEE_2019_EU_CRD)
     controller = CarController(DBC[cp.carFingerprint], cp)
     # OEM MultiJet peak. The Nov 28 ACC feedforward only reaches ~454 Nm at +2 m/s²;
     # the ceiling is the factory limit, not the soft ACC request seen in those logs.

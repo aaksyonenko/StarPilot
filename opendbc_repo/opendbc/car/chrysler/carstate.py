@@ -1,7 +1,7 @@
 from opendbc.can import CANDefine, CANParser
 from opendbc.car import Bus, create_button_events, structs
 from opendbc.car.chrysler.aol_contract import qualified as aol_qualified
-from opendbc.car.chrysler.values import CAR, CUSW_CARS, DBC, STEER_THRESHOLD, RAM_CARS, ChryslerFlags
+from opendbc.car.chrysler.values import CAR, CUSW_CARS, DBC, STEER_THRESHOLD, RAM_CARS, WK2_2019, ChryslerFlags
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarStateBase
 
@@ -50,7 +50,7 @@ class CarState(CarStateBase):
     buttons = cp.vl["CRUISE_BUTTONS"]
     prev_distance_button = self.distance_button
     # WK2 2019-21 only: Distance+ joins Distance− for gapAdjustCruise. Other Chrysler unchanged.
-    if self.CP.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019:
+    if self.CP.carFingerprint in WK2_2019:
       self.distance_button = int(bool(buttons["ACC_Distance_Dec"] or buttons["ACC_Distance_Inc"]))
     else:
       self.distance_button = buttons["ACC_Distance_Dec"]
@@ -94,7 +94,7 @@ class CarState(CarStateBase):
     cp_cruise = cp_cam if self.CP.carFingerprint in RAM_CARS else cp
     # Alpha long reads the camera's DAS_3 on bus 2. Panda blocks that frame from
     # the car bus while openpilot owns longitudinal, so bus 0 would go stale.
-    wk2_2019_long = (self.CP.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019 and
+    wk2_2019_long = (self.CP.carFingerprint in WK2_2019 and
                      self.CP.openpilotLongitudinalControl)
     cp_das3 = cp_cam if wk2_2019_long else cp_cruise
 
@@ -213,7 +213,7 @@ class CarState(CarStateBase):
   @staticmethod
   def get_can_parsers(CP):
     pt_messages = []
-    if CP.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019 and CP.openpilotLongitudinalControl:
+    if CP.carFingerprint in WK2_2019 and CP.openpilotLongitudinalControl:
       # Event-driven 1 Hz alert frame: never let its absence mark CAN invalid.
       pt_messages.append(("DAS_ALERTS", float('nan')))
     return {

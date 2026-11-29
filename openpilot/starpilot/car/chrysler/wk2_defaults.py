@@ -9,7 +9,7 @@ migration so the next alpha-long drive is not the e2e plan.
 import json
 from dataclasses import replace
 
-from opendbc.car.chrysler.wk2_profile import LANE_CENTERING_STRENGTH, LANE_CHANGE_DELAY_S, applies
+from opendbc.car.chrysler.wk2 import LANE_CENTERING_STRENGTH, LANE_CHANGE_DELAY_S, applies
 from openpilot.starpilot.lateral.lane_change_preferences import LaneChangePolicy, read_saved, to_value
 
 _GENERIC_STRENGTH = (None, b"1.5", "1.5")

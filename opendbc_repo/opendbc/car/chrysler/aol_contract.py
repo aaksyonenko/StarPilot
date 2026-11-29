@@ -1,12 +1,12 @@
 """Exact stock-ACC Chrysler AOL admission. Dashcam variants remain excluded."""
 from opendbc.car import structs
-from opendbc.car.chrysler.values import CAR, ChryslerFlags
+from opendbc.car.chrysler.values import CAR, WK2_2019, ChryslerFlags
 
 CHRYSLER_AOL_EXPERIENCE = 32
 CHRYSLER_AOL_CLASSIC = frozenset((
   CAR.CHRYSLER_PACIFICA_2018_HYBRID, CAR.CHRYSLER_PACIFICA_2019_HYBRID,
   CAR.CHRYSLER_PACIFICA_2018, CAR.CHRYSLER_PACIFICA_2020, CAR.DODGE_DURANGO,
-  CAR.JEEP_GRAND_CHEROKEE, CAR.JEEP_GRAND_CHEROKEE_2019,
+  CAR.JEEP_GRAND_CHEROKEE, *WK2_2019,
 ))
 CHRYSLER_AOL_CARS = CHRYSLER_AOL_CLASSIC | {CAR.RAM_1500_5TH_GEN}
 
@@ -25,11 +25,10 @@ def qualified(cp, *, marked_only=False):
       len(cp.safetyConfigs) != 1 or
       cp.alternativeExperience not in ((CHRYSLER_AOL_EXPERIENCE,) if marked_only else (0, CHRYSLER_AOL_EXPERIENCE))):
     return False
-  jeep = cp.carFingerprint in (CAR.JEEP_GRAND_CHEROKEE, CAR.JEEP_GRAND_CHEROKEE_2019)
-  wk2_2019 = cp.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019
-  # ALPHA_LONG_AVAILABLE is WK2 2019-only; allow it in the flag mask for that fingerprint alone.
-  if wk2_2019:
-    flags = _JEEP_FLAGS | ChryslerFlags.ALPHA_LONG_AVAILABLE | ChryslerFlags.WK2_EU_CRD
+  jeep = cp.carFingerprint == CAR.JEEP_GRAND_CHEROKEE or cp.carFingerprint in WK2_2019
+  # ALPHA_LONG_AVAILABLE is WK2 2019-21 only; allow it in the flag mask for those fingerprints.
+  if cp.carFingerprint in WK2_2019:
+    flags = _JEEP_FLAGS | ChryslerFlags.ALPHA_LONG_AVAILABLE
   elif jeep:
     flags = _JEEP_FLAGS
   else:

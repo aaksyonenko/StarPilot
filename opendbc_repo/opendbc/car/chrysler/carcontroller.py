@@ -10,7 +10,7 @@ from opendbc.car.chrysler import chryslercan
 from opendbc.car.chrysler.aol_contract import qualified as aol_qualified
 from opendbc.car.chrysler.brake_hold import brake_hold_supported, create_das_3_command
 from opendbc.car.chrysler.values import (
-  CAR, CUSW_CARS, RAM_CARS, RAM_DT, CarControllerParams, ChryslerFlags,
+  CAR, CUSW_CARS, RAM_CARS, RAM_DT, WK2_2019, CarControllerParams, ChryslerFlags,
   WK2_2019_BRAKE_ENTER, WK2_2019_BRAKE_EXIT, WK2_2019_STANDSTILL_DECEL, WK2_2019_STOCK_BRAKE_FLOOR,
   WK2_2019_TORQUE_BASE_V, WK2_2019_TORQUE_GAIN_V, WK2_2019_TORQUE_SPEED_BP,
 )
@@ -121,7 +121,7 @@ class CarController(CarControllerBase):
         _projection.emit('chrysler.LKAS_COMMAND', apply_torque, lkas_control_bit, can_sends[-1])
 
     # WK2 2019 alpha-long only: replace DAS_3 while engaged. No other Chrysler fingerprint.
-    if (self.CP.carFingerprint == CAR.JEEP_GRAND_CHEROKEE_2019 and
+    if (self.CP.carFingerprint in WK2_2019 and
         self.CP.openpilotLongitudinalControl):
       CS.brake_hold = False
       self.update_jeep_wk2_2019_long(CC, CS, now_nanos, can_sends)
@@ -145,10 +145,14 @@ class CarController(CarControllerBase):
     return new_actuators, can_sends
 
   def update_jeep_wk2_2019_long(self, CC, CS, now_nanos, can_sends):
-    """JEEP_GRAND_CHEROKEE_2019-only cooperative DAS_3 longitudinal commands."""
+    """WK2 2019-21 cooperative DAS_3 longitudinal commands."""
     if self.frame % self.params.LONG_STEP != 0:
       return
-    now_boot_ns = now_nanos if self.jeep_hold_replay else time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    if self.jeep_hold_replay:
+      now_boot_ns = now_nanos
+    else:
+      clock = getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)
+      now_boot_ns = time.clock_gettime_ns(clock)
     if (not CS.das_3 or not CS.out.canValid or CS.out.canTimeout or
         not 0 <= now_boot_ns - CS.das_3_timestamp <= 100_000_000):
       self.accel_last = 0.0
@@ -247,7 +251,12 @@ class CarController(CarControllerBase):
     # ordinary live Chrysler controllers, and original CAN time during replay.
     # Select the established replay contract explicitly; never infer an offset
     # or renew the parser's original source timestamp at command time.
-    now_boot_ns = now_nanos if self.jeep_hold_replay else time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    if self.jeep_hold_replay:
+      now_boot_ns = now_nanos
+    else:
+      # CLOCK_BOOTTIME is Linux-only; host unit tests on macOS use MONOTONIC.
+      clock = getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)
+      now_boot_ns = time.clock_gettime_ns(clock)
     if (not CS.das_3 or not CS.out.canValid or CS.out.canTimeout or
         not 0 <= now_boot_ns - CS.das_3_timestamp <= 100_000_000):
       CS.brake_hold = False

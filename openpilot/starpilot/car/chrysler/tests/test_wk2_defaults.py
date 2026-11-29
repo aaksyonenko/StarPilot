@@ -6,7 +6,7 @@ import unittest
 from types import SimpleNamespace
 
 from opendbc.car.chrysler.values import CAR
-from opendbc.car.chrysler.wk2_profile import LANE_CENTERING_STRENGTH, LANE_CHANGE_DELAY_S
+from opendbc.car.chrysler.wk2 import LANE_CENTERING_STRENGTH, LANE_CHANGE_DELAY_S
 from openpilot.starpilot.car.chrysler.wk2_defaults import apply_saved_defaults
 from openpilot.starpilot.lateral.lane_change_preferences import decode
 
@@ -48,19 +48,29 @@ class TestWk2Defaults(unittest.TestCase):
         'closeGap': True, 'closeGapSeconds': 0.75, 'durationS': 5.777777777777778,
         'turnSignalGuidance': True, 'autoRequiresCruise': True,
       }).encode())
-      cp = SimpleNamespace(carFingerprint=CAR.JEEP_GRAND_CHEROKEE_2019)
-      apply_saved_defaults(params, cp)
-      self.assertEqual(params.get('LaneCenteringStrength'), str(LANE_CENTERING_STRENGTH).encode())
-      policy = decode(params.get('LaneChangePreferences'))
-      self.assertEqual(policy.auto_delay_s, LANE_CHANGE_DELAY_S)
-      self.assertTrue(policy.auto_lane_change)
-      self.assertTrue(policy.auto_requires_cruise)
-      self.assertIs(params.bools['ExperimentalMode'], False)
-      params.bools.clear()
-      params.put('LaneCenteringStrength', b'1.2')
-      apply_saved_defaults(params, cp)
-      self.assertEqual(params.get('LaneCenteringStrength'), b'1.2')
-      self.assertNotIn('ExperimentalMode', params.bools)
+      from opendbc.car.chrysler.values import WK2_2019
+      for fp in WK2_2019:
+        params.put('LaneCenteringStrength', b'1.5')
+        params.put('LaneChangePreferences', json.dumps({
+          'version': 7, 'enabled': True, 'minimumSpeedMps': 2.2352, 'onePerSignal': True,
+          'autoLaneChange': True, 'autoDelayS': 1.0, 'minimumLaneWidthM': 2.7432,
+          'closeGap': True, 'closeGapSeconds': 0.75, 'durationS': 5.777777777777778,
+          'turnSignalGuidance': True, 'autoRequiresCruise': True,
+        }).encode())
+        params.bools.clear()
+        cp = SimpleNamespace(carFingerprint=fp)
+        apply_saved_defaults(params, cp)
+        self.assertEqual(params.get('LaneCenteringStrength'), str(LANE_CENTERING_STRENGTH).encode())
+        policy = decode(params.get('LaneChangePreferences'))
+        self.assertEqual(policy.auto_delay_s, LANE_CHANGE_DELAY_S)
+        self.assertTrue(policy.auto_lane_change)
+        self.assertTrue(policy.auto_requires_cruise)
+        self.assertIs(params.bools['ExperimentalMode'], False)
+        params.bools.clear()
+        params.put('LaneCenteringStrength', b'1.2')
+        apply_saved_defaults(params, cp)
+        self.assertEqual(params.get('LaneCenteringStrength'), b'1.2')
+        self.assertNotIn('ExperimentalMode', params.bools)
     finally:
       for name in os.listdir(root):
         os.remove(os.path.join(root, name))
